@@ -423,8 +423,9 @@ instead of managing them as a toplevel window. That has two consequences:
 Use `layer_rules` to switch the input method while such a surface is open. Each
 rule matches one namespace **exactly** (no regex) and is evaluated before
 `client_rules`, so an open overlay takes precedence over the window underneath.
-When the overlay closes, the rules for the window underneath are re-applied
-automatically.
+When an overlay forces an input method, closing it restores the window's
+input method. A `keep` overlay does not switch on open or close, so a manual
+input method change made while it is open is retained.
 
 ```yaml
 layer_rules:

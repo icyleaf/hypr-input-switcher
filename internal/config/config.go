@@ -265,6 +265,11 @@ func (m *Manager) watchLoop() {
 				return
 			}
 
+			// The directory watch exists for atomic replacement of the
+			// config file, not for unrelated writes (including our logs).
+			if event.Name != m.configPath {
+				continue
+			}
 			// Only handle write and create events
 			if event.Op&fsnotify.Write == fsnotify.Write || event.Op&fsnotify.Create == fsnotify.Create {
 				logger.Debugf("Config file changed: %s", event.Name)

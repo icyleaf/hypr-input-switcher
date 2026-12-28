@@ -119,3 +119,152 @@ func TestIBusLayerDoesNotOverwriteAppMemory(t *testing.T) {
 		t.Fatalf("restored engine got %s, want chinese", got)
 	}
 }
+
+func TestFailedRestoreDoesNotOverwriteRememberedEngine(t *testing.T) {
+	s, _ := testIBusSwitcher(t)
+	s.appHistory["editor"] = "ignored"
+	if err := s.processWindowChange(&ClientInfo{Class: "editor", Address: "0x1"}); err == nil {
+		t.Fatal("expected failed restore")
+	}
+	s.handleLayerEvent("unconfigured", true)
+	if err := s.processWindowChange(&ClientInfo{Class: "next", Address: "0x2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.appHistory["editor"]; got != "ignored" {
+		t.Fatalf("failed restore poisoned history: %q", got)
+	}
+}
+
+func TestKeepLayerPreservesUserSelection(t *testing.T) {
+	s, _ := testIBusSwitcher(t)
+	s.config.LayerRules = []config.LayerRule{{Namespace: "launcher", InputMethod: config.KeepInputMethod}}
+	if err := s.processWindowChange(&ClientInfo{Class: "browser", Address: "0x1"}); err != nil {
+		t.Fatal(err)
+	}
+	s.handleLayerEvent("launcher", true)
+	if _, err := ibusEngine("rime"); err != nil {
+		t.Fatal(err)
+	}
+	s.handleLayerEvent("launcher", false)
+	if got := s.GetCurrent(); got != "chinese" {
+		t.Fatalf("keep layer changed current engine to %q", got)
+	}
+	if err := s.processWindowChange(&ClientInfo{Class: "editor", Address: "0x2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.processWindowChange(&ClientInfo{Class: "browser", Address: "0x1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.GetCurrent(); got != "chinese" {
+		t.Fatalf("keep layer selection was not remembered: %q", got)
+	}
+}
+
+func TestForcedLayerRestoresWindowWithKeepLayerOpen(t *testing.T) {
+	s, _ := testIBusSwitcher(t)
+	s.config.LayerRules = []config.LayerRule{
+		{Namespace: "calculator", InputMethod: "english"},
+		{Namespace: "clipboard", InputMethod: config.KeepInputMethod},
+	}
+	if err := s.processWindowChange(&ClientInfo{Class: "browser", Address: "0x1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ibusEngine("rime"); err != nil {
+		t.Fatal(err)
+	}
+	s.handleLayerEvent("clipboard", true)
+	s.handleLayerEvent("calculator", true)
+	s.handleLayerEvent("calculator", true)
+	if got := s.GetCurrent(); got != "english" {
+		t.Fatalf("forced layer got %q", got)
+	}
+	s.handleLayerEvent("calculator", false)
+	if got := s.GetCurrent(); got != "english" {
+		t.Fatalf("remaining instance got %q", got)
+	}
+	s.handleLayerEvent("calculator", false)
+	if got := s.GetCurrent(); got != "chinese" {
+		t.Fatalf("forced layer did not restore window: %q", got)
+	}
+	if _, err := ibusEngine("typing-booster"); err != nil {
+		t.Fatal(err)
+	}
+	s.handleLayerEvent("clipboard", false)
+	if got := s.GetCurrent(); got != "portuguese" {
+		t.Fatalf("keep layer did not preserve manual change: %q", got)
+	}
+}
+
+func TestKeepLayerDoesNotBlockWindowFocusMemory(t *testing.T) {
+	s, _ := testIBusSwitcher(t)
+	s.config.LayerRules = []config.LayerRule{{Namespace: "clipboard", InputMethod: config.KeepInputMethod}}
+	s.appHistory["editor"] = "chinese"
+	if err := s.processWindowChange(&ClientInfo{Class: "browser", Address: "0x1"}); err != nil {
+		t.Fatal(err)
+	}
+	s.handleLayerEvent("clipboard", true)
+	if err := s.processWindowChange(&ClientInfo{Class: "editor", Address: "0x2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.GetCurrent(); got != "chinese" {
+		t.Fatalf("keep layer blocked editor's remembered engine: %q", got)
+	}
+	s.handleLayerEvent("clipboard", false)
+	if got := s.GetCurrent(); got != "chinese" {
+		t.Fatalf("closing keep layer reset engine: %q", got)
+	}
+}
+
+func TestHyprlandFocusEventAddresses(t *testing.T) {
+	s, state := testIBusSwitcher(t)
+	path := filepath.Join(filepath.Dir(state), "active")
+	t.Setenv("FAKE_ACTIVE_WINDOW", path)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(state), "hyprctl"), []byte("#!/bin/sh\ncat \"$FAKE_ACTIVE_WINDOW\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	setClient := func(json string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(json), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.appHistory["browser"] = "chinese"
+	s.appHistory["editor"] = "portuguese"
+	setClient(`{"address":"0xabc","class":"browser","title":"browser"}`)
+	if err := s.handleActiveWindowV2Event("abc"); err != nil {
+		t.Fatal(err)
+	}
+	if s.currentClient.Class != "browser" || s.GetCurrent() != "chinese" {
+		t.Fatal("bare v2 event ignored")
+	}
+	if _, err := ibusEngine("typing-booster"); err != nil {
+		t.Fatal(err)
+	}
+	// A subsequent legacy/v2 pair for the same focus must not reset a manual selection.
+	if err := s.handleActiveWindowEvent("browser,browser"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.handleActiveWindowV2Event("abc"); err != nil {
+		t.Fatal(err)
+	}
+	if s.GetCurrent() != "portuguese" {
+		t.Fatal("duplicate event reset user selection")
+	}
+	setClient(`{"address":"0xdef","class":"editor","title":"editor"}`)
+	// Stale events for a window already skipped must not change history.
+	if err := s.handleActiveWindowV2Event("bad"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.handleActiveWindowEvent("skipped,skipped"); err != nil {
+		t.Fatal(err)
+	}
+	if s.currentClient.Class != "browser" {
+		t.Fatal("stale event changed current client")
+	}
+	if err := s.handleActiveWindowV2Event("def"); err != nil {
+		t.Fatal(err)
+	}
+	if s.currentClient.Class != "editor" || s.GetCurrent() != "portuguese" || s.appHistory["browser"] != "portuguese" {
+		t.Fatal("latest focus or history incorrect")
+	}
+}
