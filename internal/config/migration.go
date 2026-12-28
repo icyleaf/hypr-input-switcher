@@ -10,6 +10,7 @@ import (
 const CurrentConfigVersion = 3
 
 type OldConfig struct {
+	Backend            string             `yaml:"backend,omitempty"`
 	Version            int                `yaml:"version"`
 	Description        string             `yaml:"description"`
 	DefaultInputMethod string             `yaml:"default_input_method"`
@@ -30,6 +31,7 @@ func MigrateConfig(oldConfigPath string, newConfigPath string) error {
 	}
 
 	cfg := Config{
+		Backend:            oldConfig.Backend,
 		Version:            CurrentConfigVersion,
 		Description:        oldConfig.Description,
 		DefaultInputMethod: oldConfig.DefaultInputMethod,

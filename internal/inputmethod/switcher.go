@@ -22,6 +22,7 @@ type Switcher struct {
 	currentIM     string
 	config        *config.Config
 	fcitx5        *Fcitx5
+	ibus          *IBus
 	rime          *Rime
 	layers        *layerTracker
 	appHistory    map[string]string
@@ -86,7 +87,9 @@ func NewSwitcher(cfg *config.Config) *Switcher {
 	}
 
 	// Initialize input method handlers
-	if cfg.Fcitx5.Enabled {
+	if cfg.Backend == "ibus" {
+		switcher.ibus = NewIBus(cfg.InputMethods)
+	} else if cfg.Fcitx5.Enabled {
 		switcher.fcitx5 = NewFcitx5(cfg.Fcitx5.RimeInputMethod, cfg.InputMethods)
 		switcher.rime = NewRime(cfg.RimeSchemas)
 	}
@@ -282,7 +285,7 @@ func (s *Switcher) handleActiveWindowEvent(eventData string) error {
 
 func (s *Switcher) processWindowChange(clientInfo *ClientInfo) error {
 	// Remember the previous client's active input method before changing focus
-	if s.currentClient != nil && s.currentClient.Class != "" {
+	if _, _, layerActive := s.getLayerTargetInputMethod(); !layerActive && s.currentClient != nil && s.currentClient.Class != "" {
 		lastIM := s.GetCurrent()
 		if lastIM != "" && lastIM != "unknown" && lastIM != config.KeepInputMethod {
 			s.appHistory[s.currentClient.Class] = lastIM
@@ -326,6 +329,12 @@ func (s *Switcher) handleLayerEvent(namespace string, isOpen bool) {
 		return
 	}
 
+	// Save the underlying application's engine before an overlay takes over.
+	if _, _, layerActive := s.getLayerTargetInputMethod(); isOpen && !layerActive && s.currentClient != nil && s.currentClient.Class != "" {
+		if current := s.GetCurrent(); current != "" && current != "unknown" && current != config.KeepInputMethod {
+			s.appHistory[s.currentClient.Class] = current
+		}
+	}
 	if isOpen {
 		s.layers.open(namespace)
 	} else {
@@ -363,21 +372,23 @@ func (s *Switcher) makeWindowInfo(resolution targetResolution, clientInfo *Clien
 }
 
 // applyResolution switches to the resolved input method. The keep target
-// preserves the active input method without querying or invoking the configured
-// input method backend.
+// preserves the active input method without switching it.
 func (s *Switcher) applyResolution(resolution targetResolution, clientInfo *ClientInfo, isWindowSwitch bool) error {
 	targetIM := resolution.inputMethod
+	remember := func(method string) {
+		if resolution.layerNamespace == "" && clientInfo != nil && clientInfo.Class != "" {
+			s.appHistory[clientInfo.Class] = method
+		}
+	}
 
 	if targetIM == config.KeepInputMethod {
 		logger.Debug("Keeping current input method")
 		currentIM := s.currentIM
-		if currentIM == "" {
+		if currentIM == "" || s.ibus != nil {
 			currentIM = s.GetCurrent()
 		}
 		if currentIM != "" && currentIM != "unknown" {
-			if clientInfo != nil && clientInfo.Class != "" {
-				s.appHistory[clientInfo.Class] = currentIM
-			}
+			remember(currentIM)
 			s.currentIM = currentIM
 
 			// Show notification for the kept input method only on genuine window switch
@@ -389,17 +400,15 @@ func (s *Switcher) applyResolution(resolution targetResolution, clientInfo *Clie
 		return nil
 	}
 
-	// Update per-app history for this class
-	if clientInfo != nil && clientInfo.Class != "" {
-		s.appHistory[clientInfo.Class] = targetIM
-	}
-
 	// Get current input method status
 	currentIM := s.GetCurrent()
 
 	logger.Debugf("Current IM: %s -> Target IM: %s", currentIM, targetIM)
 
-	if currentIM == targetIM || currentIM == "unknown" {
+	if currentIM == targetIM || (currentIM == "unknown" && s.ibus == nil) {
+		if currentIM == targetIM {
+			remember(currentIM)
+		}
 		if isWindowSwitch && resolution.isKeep && currentIM != "unknown" {
 			// When window is governed by keep, notify user of the active input method on window switch
 			if s.notifier != nil && s.config.Notifications.ShowOnSwitch {
@@ -416,6 +425,7 @@ func (s *Switcher) applyResolution(resolution targetResolution, clientInfo *Clie
 
 	logger.Debugf("Switched input method to: %s", targetIM)
 	s.currentIM = targetIM
+	remember(targetIM)
 
 	// Show notification if notifier is available and enabled
 	if s.notifier != nil && s.config.Notifications.ShowOnSwitch {
@@ -549,6 +559,9 @@ func (s *Switcher) getCurrentClient() (*ClientInfo, error) {
 }
 
 func (s *Switcher) GetCurrent() string {
+	if s.ibus != nil {
+		return s.ibus.GetCurrent()
+	}
 	if !s.config.Fcitx5.Enabled || s.fcitx5 == nil || !s.fcitx5.IsAvailable() {
 		if s.currentIM != "" {
 			return s.currentIM
@@ -724,6 +737,9 @@ func (s *Switcher) Switch(targetMethod string) error {
 		return nil
 	}
 
+	if s.ibus != nil {
+		return s.ibus.Switch(targetMethod)
+	}
 	if !s.config.Fcitx5.Enabled || s.fcitx5 == nil {
 		return fmt.Errorf("fcitx5 is not enabled")
 	}
@@ -781,6 +797,9 @@ func (s *Switcher) IsReady() bool {
 		return false
 	}
 
+	if s.ibus != nil {
+		return s.ibus.IsAvailable()
+	}
 	// Check if fcitx5 is available and enabled
 	if s.config.Fcitx5.Enabled {
 		if s.fcitx5 == nil || !s.fcitx5.IsAvailable() {
@@ -801,6 +820,9 @@ func (s *Switcher) GetStatus() map[string]interface{} {
 		"ready":          s.IsReady(),
 	}
 
+	if s.ibus != nil {
+		status["ibus_available"] = s.ibus.IsAvailable()
+	}
 	if s.fcitx5 != nil {
 		status["fcitx5_available"] = s.fcitx5.IsAvailable()
 	}
