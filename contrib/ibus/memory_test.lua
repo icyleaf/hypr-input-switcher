@@ -43,9 +43,11 @@ target("typing-booster")
 focus("A")
 target("rime")
 local count = calls
-focus("ibus-ui-gtk3")
-target("")
-binding()
+for _, candidate in ipairs({ "ibus-ui-gtk3", "Ibus-ui-gtk3" }) do
+    focus(candidate)
+    target("")
+    binding()
+end
 focus(nil)
 target("")
 focus("A")
