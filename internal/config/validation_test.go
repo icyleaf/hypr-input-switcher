@@ -140,35 +140,3 @@ client_rules:
 		t.Fatalf("korean icon sync = %q, want %q", cfg.Icons["korean"], "🇰🇷")
 	}
 }
-
-func TestLoadIBusConfig(t *testing.T) {
-	body := `
-version: 3
-description: IBus
-backend: ibus
-default_input_method: english
-input_methods:
-  english:
-    engine: "xkb:us::eng"
-  chinese: rime
-  portuguese: typing-booster
-`
-	cfg, err := LoadConfig(writeConfig(t, body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Fcitx5.Enabled || cfg.InputMethods["english"].Engine != "xkb:us::eng" {
-		t.Fatalf("incorrect IBus config: %+v", cfg)
-	}
-	for _, invalid := range []string{
-		"  duplicate: rime\n",
-		"  bad: rime:ice\n",
-		"  keep: keyboard-us\n",
-		"fcitx5:\n  enabled: true\n",
-		"client_rules:\n  - class: test\n    input_method: invalid\n",
-	} {
-		if _, err := LoadConfig(writeConfig(t, body+invalid)); err == nil {
-			t.Fatalf("accepted invalid IBus config: %s", invalid)
-		}
-	}
-}

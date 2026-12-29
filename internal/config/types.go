@@ -36,7 +36,6 @@ func (c *InputMethodConfig) UnmarshalYAML(unmarshal func(interface{}) error) err
 
 // Config represents the application configuration
 type Config struct {
-	Backend            string                       `yaml:"backend,omitempty" json:"backend,omitempty"`
 	Version            int                          `yaml:"version" json:"version"`
 	Description        string                       `yaml:"description" json:"description"`
 	DefaultInputMethod string                       `yaml:"default_input_method" json:"default_input_method"`

@@ -1,0 +1,39 @@
+# IBus engine memory with Hyprland Lua
+
+Requires Hyprland 0.57+, a running IBus with global-engine mode and system
+keyboard layout enabled, and the standard `ibus`, `hyprctl`, `flock`, and
+`timeout` commands on PATH. Install the engines you want to use.
+
+Copy `memory.lua` and `reconcile.sh` into a directory of your choice. In
+`hyprland.lua`, replace your existing engine-switching shortcut with:
+
+```lua
+dofile("/path/to/memory.lua")({
+    reconcile = "/path/to/reconcile.sh",
+    engines = { "xkb:us::eng", "rime", "typing-booster" },
+})
+```
+
+Adjust the paths and engine names, using `ibus list-engine` to find them.
+The first engine is the default for new applications. Ctrl+Space cycles the
+list; you can set `key` to another Hyprland binding. Do not run the Go switcher
+alongside this helper. Start IBus normally.
+
+The application class determines the remembered engine. Each intentional
+shortcut press advances that application's selection, including rapid presses.
+A change of application restores its selection; the IBus candidate UI and
+empty focus do not select an engine. Other IBus controls still work but do not
+change the remembered selection. Rime's internal schemas and ASCII mode are
+not managed. Memory resets on Hyprland configuration reload and session
+restart. The asynchronous worker serializes commands and reads the latest
+desired engine; it does not block the compositor. IBus needs time to activate
+the input context, so typing before the switch completes is not guaranteed.
+
+From the repository root, run `lua contrib/ibus/memory_test.lua` and
+`sh contrib/ibus/reconcile_test.sh` to check
+cycle and application-memory behavior.
+
+The helper starts no daemon and needs no package-specific setup. Its source
+files are available in the repository, independent of the Fcitx5 packages.
+A switch that fails is not recorded as successful; the intended selection
+remains and the next focus change or shortcut may try again.

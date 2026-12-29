@@ -14,7 +14,7 @@ A smart input method switcher for Hyprland that automatically switches input met
 - 🔔 **Rich Notification System**: Multiple notification backends with emoji support
 - 🎯 **Pattern Matching**: Supports regex and string matching for window classes and titles
 - 📁 **Hot Configuration Reload**: Watch configuration file changes and reload without restart
-- 🛠 **Multiple Input Methods**: Fcitx5 (including Rime profiles) and IBus engines
+- 🛠 **Multiple Input Methods**: Full support for Fcitx5, Rime
 - 📊 **Comprehensive Logging**: Configurable log levels with multiple output options
 - 🌐 **Cross-Platform Icons**: Support for both emoji and traditional desktop icons
 - 🎨 **Omarchy GUI Plugin**: Native Quickshell visual overlay for Omarchy 4.0 with live window picking and rule management
@@ -27,9 +27,10 @@ This application is specifically designed for **Hyprland** and requires:
 
 - **Hyprland** (any recent version)
 - **hyprctl** command-line tool (comes with Hyprland)
-- One of the supported input method frameworks:
+- For the Go switcher, one of the following input methods:
   - **Fcitx5** (recommended)
   - **Rime** (can work with Fcitx5)
+- For IBus on Hyprland 0.57+, see the separate [Lua helper](contrib/ibus/README.md).
 
 ### Hyprland Configuration
 
@@ -423,9 +424,8 @@ instead of managing them as a toplevel window. That has two consequences:
 Use `layer_rules` to switch the input method while such a surface is open. Each
 rule matches one namespace **exactly** (no regex) and is evaluated before
 `client_rules`, so an open overlay takes precedence over the window underneath.
-When an overlay forces an input method, closing it restores the window's
-input method. A `keep` overlay does not switch on open or close, so a manual
-input method change made while it is open is retained.
+When the overlay closes, the rules for the window underneath are re-applied
+automatically.
 
 ```yaml
 layer_rules:
@@ -603,38 +603,15 @@ client_rules:
 default_input_method: keep
 ```
 
-### IBus
+### IBus with Hyprland Lua
 
-Use `backend: ibus` in a version 3 configuration to select IBus instead of
-Fcitx5. The switcher uses the installed `ibus engine` command; start IBus
-before the switcher and use global engine mode with the system keyboard
-layout enabled in IBus preferences. Use `ibus list-engine` to find engine names.
+For Hyprland 0.57 or later, the optional [IBus helper](contrib/ibus/) uses
+Hyprland's native focus callbacks rather than the Fcitx5 daemon. It remembers
+engine choices made with a single shortcut, per application class. The Go
+daemon, YAML rules, notifications, and layer rules are not used in this mode.
+See the [IBus setup guide](contrib/ibus/README.md).
 
-```yaml
-version: 3
-description: IBus per-app memory
-backend: ibus
-default_input_method: english
-input_methods:
-  english:
-    engine: "xkb:us::eng"
-  chinese: rime
-  portuguese: typing-booster
-notifications:
-  enabled: false
-```
-
-With no explicit rules, each application starts in English and restores its
-last engine when revisited. Set the default to `keep` to inherit the
-current engine on the first visit instead. Window and layer rules work as
-before. The memory is per window class and lasts for the daemon's lifetime.
-
-Use the object form (`engine:`) for IBus names containing colons. Configure
-Rime schemas and Typing Booster dictionaries in IBus itself; switching
-in-engine profiles, including Rime ASCII mode, is outside this backend's
-scope. Existing Fcitx5 configurations do not need to change.
-
-### How English Is Reached (Fcitx5)
+### How English Is Reached
 
 English is the fcitx5 **inactive state**: switching to `english` deactivates
 fcitx5 (`Controller1.Deactivate`), so keystrokes fall through to the keyboard

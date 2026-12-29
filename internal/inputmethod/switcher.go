@@ -20,10 +20,8 @@ import (
 type Switcher struct {
 	currentClient *ClientInfo
 	currentIM     string
-	windowOwnsIM  bool
 	config        *config.Config
 	fcitx5        *Fcitx5
-	ibus          *IBus
 	rime          *Rime
 	layers        *layerTracker
 	appHistory    map[string]string
@@ -88,9 +86,7 @@ func NewSwitcher(cfg *config.Config) *Switcher {
 	}
 
 	// Initialize input method handlers
-	if cfg.Backend == "ibus" {
-		switcher.ibus = NewIBus(cfg.InputMethods)
-	} else if cfg.Fcitx5.Enabled {
+	if cfg.Fcitx5.Enabled {
 		switcher.fcitx5 = NewFcitx5(cfg.Fcitx5.RimeInputMethod, cfg.InputMethods)
 		switcher.rime = NewRime(cfg.RimeSchemas)
 	}
@@ -171,8 +167,6 @@ func (s *Switcher) monitorHyprlandEvents(ctx context.Context) error {
 }
 
 func (s *Switcher) handleEvents(ctx context.Context, conn net.Conn) error {
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
 	scanner := bufio.NewScanner(conn)
 
 	for scanner.Scan() {
@@ -216,19 +210,12 @@ func (s *Switcher) handleEvents(ctx context.Context, conn net.Conn) error {
 		}
 	}
 
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	return scanner.Err()
 }
 
-func normalizeAddress(address string) string {
-	return strings.TrimPrefix(strings.TrimSpace(address), "0x")
-}
-
 func (s *Switcher) handleActiveWindowV2Event(eventData string) error {
-	// Event addresses are bare hex; hyprctl JSON includes a 0x prefix.
-	windowAddress := normalizeAddress(eventData)
+	// eventData format: "windowaddress" (hex address like 0x12345678)
+	windowAddress := strings.TrimSpace(eventData)
 	if windowAddress == "" {
 		logger.Tracef("Empty activewindowv2 event data")
 		return nil
@@ -237,7 +224,7 @@ func (s *Switcher) handleActiveWindowV2Event(eventData string) error {
 	logger.Tracef("Active window changed to address: %s", windowAddress)
 
 	// Check if this is the same window we're already tracking
-	if windowAddress == normalizeAddress(s.currentClient.Address) {
+	if windowAddress == s.currentClient.Address {
 		logger.Tracef("Same window address, skipping: %s", windowAddress)
 		return nil
 	}
@@ -249,7 +236,7 @@ func (s *Switcher) handleActiveWindowV2Event(eventData string) error {
 	}
 
 	// Verify the event matches current window address
-	if normalizeAddress(clientInfo.Address) != windowAddress {
+	if clientInfo.Address != windowAddress {
 		logger.Tracef("Event address mismatch: got %s, expected %s", windowAddress, clientInfo.Address)
 		return nil
 	}
@@ -293,36 +280,21 @@ func (s *Switcher) handleActiveWindowEvent(eventData string) error {
 	return s.processWindowChange(clientInfo)
 }
 
-func (s *Switcher) rememberCurrentWindow() {
-	if !s.windowOwnsIM || s.currentClient == nil || s.currentClient.Class == "" {
-		return
-	}
-	if current := s.GetCurrent(); current != "" && current != "unknown" && current != config.KeepInputMethod {
-		s.appHistory[s.currentClient.Class] = current
-	}
-}
-
 func (s *Switcher) processWindowChange(clientInfo *ClientInfo) error {
-	s.rememberCurrentWindow()
+	// Remember the previous client's active input method before changing focus
+	if s.currentClient != nil && s.currentClient.Class != "" {
+		lastIM := s.GetCurrent()
+		if lastIM != "" && lastIM != "unknown" && lastIM != config.KeepInputMethod {
+			s.appHistory[s.currentClient.Class] = lastIM
+		}
+	}
+
 	// Update current client info
 	s.currentClient = clientInfo
 
 	logger.Debugf("Window changed: %s - %s (address: %s)", clientInfo.Class, clientInfo.Title, clientInfo.Address)
 
-	resolution := s.resolveTarget(clientInfo)
-	if resolution.layerNamespace != "" && resolution.inputMethod == config.KeepInputMethod {
-		// A transparent layer must not prevent a genuine window focus
-		// change from restoring that window's own remembered engine.
-		resolution = s.resolveWindowTarget(clientInfo)
-	}
-	return s.applyForFocus(resolution, clientInfo, true)
-}
-
-// A failed restore or forced layer must not overwrite a window's memory.
-func (s *Switcher) applyForFocus(resolution targetResolution, clientInfo *ClientInfo, isWindowSwitch bool) error {
-	err := s.applyResolution(resolution, clientInfo, isWindowSwitch)
-	s.windowOwnsIM = err == nil && resolution.layerNamespace == ""
-	return err
+	return s.applyResolution(s.resolveTarget(clientInfo), clientInfo, true)
 }
 
 func (s *Switcher) hasLayerRule(namespace string) bool {
@@ -354,22 +326,10 @@ func (s *Switcher) handleLayerEvent(namespace string, isOpen bool) {
 		return
 	}
 
-	_, previousTarget, previouslyOpen := s.getLayerTargetInputMethod()
-	wasForced := previouslyOpen && previousTarget != config.KeepInputMethod
 	if isOpen {
 		s.layers.open(namespace)
 	} else {
 		s.layers.close(namespace)
-	}
-	_, nextTarget, nowOpen := s.getLayerTargetInputMethod()
-	isForced := nowOpen && nextTarget != config.KeepInputMethod
-
-	// Keep-only layers are transparent on open and close.
-	if !wasForced && !isForced {
-		return
-	}
-	if !wasForced {
-		s.rememberCurrentWindow()
 	}
 
 	logger.Debugf("Layer %s: open=%v (still open: %v)", namespace, isOpen, s.layers.isOpen(namespace))
@@ -383,12 +343,7 @@ func (s *Switcher) handleLayerEvent(namespace string, isOpen bool) {
 		s.currentClient = clientInfo
 	}
 
-	resolution := s.resolveTarget(clientInfo)
-	if !isForced {
-		// Restore the window even if a keep layer remains open.
-		resolution = s.resolveWindowTarget(clientInfo)
-	}
-	if err := s.applyForFocus(resolution, clientInfo, false); err != nil {
+	if err := s.applyResolution(s.resolveTarget(clientInfo), clientInfo, false); err != nil {
 		logger.Warningf("Error applying layer rule for %s: %v", namespace, err)
 	}
 }
@@ -408,20 +363,21 @@ func (s *Switcher) makeWindowInfo(resolution targetResolution, clientInfo *Clien
 }
 
 // applyResolution switches to the resolved input method. The keep target
-// preserves the active input method without switching it.
+// preserves the active input method without querying or invoking the configured
+// input method backend.
 func (s *Switcher) applyResolution(resolution targetResolution, clientInfo *ClientInfo, isWindowSwitch bool) error {
 	targetIM := resolution.inputMethod
-	remember := func(method string) {
-		if resolution.layerNamespace == "" && clientInfo != nil && clientInfo.Class != "" {
-			s.appHistory[clientInfo.Class] = method
-		}
-	}
 
 	if targetIM == config.KeepInputMethod {
 		logger.Debug("Keeping current input method")
-		currentIM := s.GetCurrent()
+		currentIM := s.currentIM
+		if currentIM == "" {
+			currentIM = s.GetCurrent()
+		}
 		if currentIM != "" && currentIM != "unknown" {
-			remember(currentIM)
+			if clientInfo != nil && clientInfo.Class != "" {
+				s.appHistory[clientInfo.Class] = currentIM
+			}
 			s.currentIM = currentIM
 
 			// Show notification for the kept input method only on genuine window switch
@@ -433,15 +389,17 @@ func (s *Switcher) applyResolution(resolution targetResolution, clientInfo *Clie
 		return nil
 	}
 
+	// Update per-app history for this class
+	if clientInfo != nil && clientInfo.Class != "" {
+		s.appHistory[clientInfo.Class] = targetIM
+	}
+
 	// Get current input method status
 	currentIM := s.GetCurrent()
 
 	logger.Debugf("Current IM: %s -> Target IM: %s", currentIM, targetIM)
 
-	if currentIM == targetIM || (currentIM == "unknown" && s.ibus == nil) {
-		if currentIM == targetIM {
-			remember(currentIM)
-		}
+	if currentIM == targetIM || currentIM == "unknown" {
 		if isWindowSwitch && resolution.isKeep && currentIM != "unknown" {
 			// When window is governed by keep, notify user of the active input method on window switch
 			if s.notifier != nil && s.config.Notifications.ShowOnSwitch {
@@ -458,7 +416,6 @@ func (s *Switcher) applyResolution(resolution targetResolution, clientInfo *Clie
 
 	logger.Debugf("Switched input method to: %s", targetIM)
 	s.currentIM = targetIM
-	remember(targetIM)
 
 	// Show notification if notifier is available and enabled
 	if s.notifier != nil && s.config.Notifications.ShowOnSwitch {
@@ -592,9 +549,6 @@ func (s *Switcher) getCurrentClient() (*ClientInfo, error) {
 }
 
 func (s *Switcher) GetCurrent() string {
-	if s.ibus != nil {
-		return s.ibus.GetCurrent()
-	}
 	if !s.config.Fcitx5.Enabled || s.fcitx5 == nil || !s.fcitx5.IsAvailable() {
 		if s.currentIM != "" {
 			return s.currentIM
@@ -681,10 +635,6 @@ func (s *Switcher) resolveTarget(clientInfo *ClientInfo) targetResolution {
 		}
 	}
 
-	return s.resolveWindowTarget(clientInfo)
-}
-
-func (s *Switcher) resolveWindowTarget(clientInfo *ClientInfo) targetResolution {
 	if clientInfo == nil {
 		return targetResolution{inputMethod: s.config.DefaultInputMethod}
 	}
@@ -774,9 +724,6 @@ func (s *Switcher) Switch(targetMethod string) error {
 		return nil
 	}
 
-	if s.ibus != nil {
-		return s.ibus.Switch(targetMethod)
-	}
 	if !s.config.Fcitx5.Enabled || s.fcitx5 == nil {
 		return fmt.Errorf("fcitx5 is not enabled")
 	}
@@ -834,9 +781,6 @@ func (s *Switcher) IsReady() bool {
 		return false
 	}
 
-	if s.ibus != nil {
-		return s.ibus.IsAvailable()
-	}
 	// Check if fcitx5 is available and enabled
 	if s.config.Fcitx5.Enabled {
 		if s.fcitx5 == nil || !s.fcitx5.IsAvailable() {
