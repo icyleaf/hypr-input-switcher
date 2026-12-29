@@ -19,21 +19,25 @@ The first engine is the default for new applications. Ctrl+Space cycles the
 list; you can set `key` to another Hyprland binding. Do not run the Go switcher
 alongside this helper. Start IBus normally.
 
-The application class determines the remembered engine. Each intentional
-shortcut press advances that application's selection, including rapid presses.
+The application class determines the remembered engine. Each shortcut press while
+an application owns focus advances its selection, including rapid presses.
 A change of application restores its selection; the IBus candidate UI and
-empty focus do not select an engine. Other IBus controls still work but do not
-change the remembered selection. Rime's internal schemas and ASCII mode are
+empty focus do not select an engine; the shortcut is a no-op in either case.
+Other IBus controls still work but do not change the remembered selection.
+Rime's internal schemas and ASCII mode are
 not managed. Memory resets on Hyprland configuration reload and session
 restart. The asynchronous worker serializes commands and reads the latest
-desired engine; it does not block the compositor. IBus needs time to activate
-the input context, so typing before the switch completes is not guaranteed.
+desired engine; it does not block the compositor. IBus commands use the
+native D-Bus timeouts rather than cutting an engine startup short. IBus needs
+time to activate the input context, so typing before the switch completes is
+not guaranteed.
 
-From the repository root, run `lua contrib/ibus/memory_test.lua` and
-`sh contrib/ibus/reconcile_test.sh` to check
-cycle and application-memory behavior.
+From the repository root, run `mise run test-ibus` (with Lua installed), or
+run `lua contrib/ibus/memory_test.lua` and `sh contrib/ibus/reconcile_test.sh`
+directly. These check cycle, application memory, and worker behavior.
 
 The helper starts no daemon and needs no package-specific setup. Its source
 files are available in the repository, independent of the Fcitx5 packages.
 A switch that fails is not recorded as successful; the intended selection
-remains and the next focus change or shortcut may try again.
+remains and the next focus change or shortcut may try again. An IBus or
+D-Bus timeout is a failed request, not proof that daemon-side work has stopped.

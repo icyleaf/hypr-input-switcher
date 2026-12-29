@@ -32,7 +32,7 @@ This application is specifically designed for **Hyprland** and requires:
   - **Rime** (can work with Fcitx5)
 - For IBus on Hyprland 0.57+, see the separate [Lua helper](contrib/ibus/README.md).
 
-### Hyprland Configuration
+### Hyprland Configuration (Go/Fcitx5 switcher)
 
 To get the best experience, add the following to your Hyprland configuration (`~/.config/hypr/hyprland.conf`):
 

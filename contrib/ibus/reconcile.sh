@@ -8,8 +8,9 @@ target=$(timeout 3s hyprctl repl 'print(hypr_input_switcher_ibus_target and hypr
 case "$target" in
     ''|*[!a-zA-Z0-9_.:-]*) exit 0 ;;
 esac
-current=$(timeout 3s ibus engine)
+# Let IBus use its native D-Bus timeout; killing the CLI does not cancel an accepted request.
+current=$(ibus engine) || current=
 if [ "$target" != "$current" ]; then
-    timeout 3s ibus engine "$target"
-    test "$(timeout 3s ibus engine)" = "$target"
+    ibus engine "$target"
+    test "$(ibus engine)" = "$target"
 fi
