@@ -20,6 +20,8 @@ if [ "$#" = 1 ]; then
     cat "$FIXTURE/current"
     exit
 fi
+# Model the documented GDBus no-client-deadline contract for setters.
+test "${IBUS_TIMEOUT:-}" = 2147483647 || exit 1
 if [ -e "$FIXTURE/fail_set" ]; then exit 1; fi
 if [ "$2" = rime ] && [ -e "$FIXTURE/delay" ]; then
     rm "$FIXTURE/delay"

@@ -24,13 +24,10 @@ an application owns focus advances its selection, including rapid presses.
 A change of application restores its selection; the IBus candidate UI and
 empty focus do not select an engine; the shortcut is a no-op in either case.
 Other IBus controls still work but do not change the remembered selection.
-Rime's internal schemas and ASCII mode are
-not managed. Memory resets on Hyprland configuration reload and session
+Rime's internal schemas and ASCII mode are not managed. Memory resets on
+Hyprland configuration reload and session
 restart. The asynchronous worker serializes commands and reads the latest
-desired engine; it does not block the compositor. IBus commands use the
-native D-Bus timeouts rather than cutting an engine startup short. IBus needs
-time to activate the input context, so typing before the switch completes is
-not guaranteed.
+desired engine; it does not block the compositor.
 
 From the repository root, run `mise run test-ibus` (with Lua installed), or
 run `lua contrib/ibus/memory_test.lua` and `sh contrib/ibus/reconcile_test.sh`
@@ -38,6 +35,20 @@ directly. These check cycle, application memory, and worker behavior.
 
 The helper starts no daemon and needs no package-specific setup. Its source
 files are available in the repository, independent of the Fcitx5 packages.
+
+## Known limitations
+
+The setter waits for IBus's D-Bus reply with the client deadline disabled
+(`IBUS_TIMEOUT=2147483647`, GLib's `G_MAXINT` sentinel). The daemon retains
+its own timeouts. This avoids releasing the lock while an accepted request
+may still change the engine.
+
+If the daemon remains connected but stops responding entirely, the setter
+and subsequent workers can wait indefinitely. Hyprland remains responsive;
+restart the unresponsive IBus service to release pending calls. IBus also
+needs time to activate the input context, so typing before the switch
+completes is not guaranteed.
+
 A switch that fails is not recorded as successful; the intended selection
-remains and the next focus change or shortcut may try again. An IBus or
-D-Bus timeout is a failed request, not proof that daemon-side work has stopped.
+remains and the next focus change or shortcut may try again. A client timeout
+on its own does not prove that daemon-side work has stopped.
