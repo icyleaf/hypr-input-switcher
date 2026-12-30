@@ -27,11 +27,12 @@ This application is specifically designed for **Hyprland** and requires:
 
 - **Hyprland** (any recent version)
 - **hyprctl** command-line tool (comes with Hyprland)
-- One of the supported input method frameworks:
+- For the Go switcher, one of the following input methods:
   - **Fcitx5** (recommended)
   - **Rime** (can work with Fcitx5)
+- For IBus on Hyprland 0.57+, see the separate [Lua helper](contrib/ibus/README.md).
 
-### Hyprland Configuration
+### Hyprland Configuration (Go/Fcitx5 switcher)
 
 To get the best experience, add the following to your Hyprland configuration (`~/.config/hypr/hyprland.conf`):
 
@@ -601,6 +602,14 @@ client_rules:
 # Keep the current input method for every window not matched above
 default_input_method: keep
 ```
+
+### IBus with Hyprland Lua
+
+For Hyprland 0.57 or later, the optional [IBus helper](contrib/ibus/) uses
+Hyprland's native focus callbacks rather than the Fcitx5 daemon. It remembers
+engine choices made with a single shortcut, per application class. The Go
+daemon, YAML rules, notifications, and layer rules are not used in this mode.
+See the [IBus setup guide](contrib/ibus/README.md).
 
 ### How English Is Reached
 

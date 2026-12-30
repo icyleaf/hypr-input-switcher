@@ -70,6 +70,14 @@ rm -rf internal/notification/icons/
 description = "Run the test suite"
 run = "go test ./..."
 
+[tasks.test-ibus]
+description = "Test the optional IBus Lua helper (requires lua and shell tools)"
+run = """
+set -e
+lua contrib/ibus/memory_test.lua
+sh contrib/ibus/reconcile_test.sh
+"""
+
 [tasks.run-dev]
 description = "Clean, build and run with the development config"
 env = { BINARY_NAME = "hypr-input-switcher", BUILD_DIR = "build", CONFIG_DIR = "configs" }
