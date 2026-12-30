@@ -47,6 +47,11 @@ Hypr Input Switcher is a lightweight, intelligent application that automatically
 - Visual rule configuration, live window picker, and system diagnostics
 - Check out the [Omarchy Plugin Guide](omarchy-plugin.md) for details
 
+### 🔌 **Optional IBus Helper (Hyprland 0.57+)**
+- Lightweight, standalone Lua + shell helper for per-application IBus engine memory
+- Uses Hyprland's native focus callbacks without running the Go daemon
+- See the [IBus Support Guide](ibus.md) for setup and limitations
+
 ## How It Works
 
 ```mermaid
@@ -67,7 +72,7 @@ graph LR
 ## Supported Systems
 
 - **Window Manager**: Hyprland (required)
-- **Input Methods**: Fcitx5, Rime
+- **Input Methods**: Fcitx5, Rime (Go daemon); IBus (via optional [Hyprland 0.57+ Lua helper](ibus.md))
 - **Notifications**: hyprctl, notify-send, dunstify, swaync-client, mako
 - **Platforms**: Linux (x86_64, ARM64)
 
