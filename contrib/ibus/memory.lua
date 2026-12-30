@@ -16,7 +16,8 @@ return function(options)
 
     local function app()
         local window = hl.get_active_window()
-        if not window or window.class == "" or window.class:lower() == "ibus-ui-gtk3" then
+        if not window or type(window.class) ~= "string" or window.class == ""
+            or window.class:lower() == "ibus-ui-gtk3" then
             return nil
         end
         return window.class

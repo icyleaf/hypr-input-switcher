@@ -4,7 +4,8 @@ Requires Hyprland 0.57+, a running IBus with global-engine mode and system
 keyboard layout enabled, and the standard `ibus`, `hyprctl`, `flock`, and
 `timeout` commands on PATH. Install the engines you want to use.
 
-Copy `memory.lua` and `reconcile.sh` into a directory of your choice. In
+Copy `memory.lua` and `reconcile.sh` into a directory of your choice. Make
+`reconcile.sh` executable with `chmod +x /path/to/reconcile.sh`. In
 `hyprland.lua`, replace your existing engine-switching shortcut with:
 
 ```lua

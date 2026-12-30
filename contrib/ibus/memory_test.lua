@@ -48,6 +48,13 @@ for _, candidate in ipairs({ "ibus-ui-gtk3", "Ibus-ui-gtk3" }) do
     target("")
     binding()
 end
+-- Special windows can omit the class or expose a non-string value.
+for _, window in ipairs({ {}, { class = 123 }, { class = "" } }) do
+    active = window
+    events["window.active"]()
+    target("")
+    binding()
+end
 focus(nil)
 target("")
 focus("A")
